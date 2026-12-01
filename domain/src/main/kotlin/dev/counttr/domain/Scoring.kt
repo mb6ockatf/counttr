@@ -60,15 +60,21 @@ object NumericInput {
 object Rating {
     const val INITIAL = 1000
 
-    fun next(current: Int, exercise: Exercise, correct: Boolean, elapsedMillis: Long): Int {
-        val expected = 1.0 / (1.0 + 10.0.pow((exercise.difficulty - current) / 400.0))
-        val delta = if (correct) {
-            val targetMillis = exercise.targetSeconds * 1000.0
-            val pace = (targetMillis / elapsedMillis.coerceAtLeast(1)).coerceIn(0.25, 1.0)
-            (24 * (1.0 - expected) * pace).roundToInt().coerceAtLeast(1)
-        } else {
-            -(24 * expected).roundToInt().coerceAtLeast(1)
-        }
-        return current + delta
+    fun next(
+        current: Int,
+        exercise: Exercise,
+        correct: Boolean,
+        elapsedMillis: Long,
+        typicalMillis: Long? = null,
+    ): Int {
+        val expected = 1.0 / (1.0 + 10.0.pow((exercise.difficulty.toDouble() - current) / 400.0))
+        if (!correct) return current - (20 + 20 * expected).roundToInt()
+
+        val target = exercise.targetSeconds.coerceAtLeast(1) * 1000.0
+        val baseline = typicalMillis?.takeIf { it > 0 }?.toDouble()?.coerceIn(target / 3, target * 3) ?: target
+        val reward = (20 * (1 - expected)).roundToInt().coerceAtLeast(1)
+        val overrun = (elapsedMillis / baseline - 1).coerceIn(0.0, 1.0)
+        val change = (reward - (reward + 8) * overrun).roundToInt()
+        return current + if (change == 0) -1 else change
     }
 }

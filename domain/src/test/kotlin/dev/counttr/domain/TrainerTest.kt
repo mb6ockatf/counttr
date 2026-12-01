@@ -154,6 +154,29 @@ class TrainerTest {
         assertTrue(Rating.next(current, hard, true, 1000) > Rating.next(current, hard, true, 120000))
     }
 
+    @Test fun slowCorrectAnswersCanLosePointsAgainstTheUsersOwnPace() {
+        val item = Exercise("compensation", "", "1", "", 1000, 12)
+        val current = Rating.INITIAL
+        assertEquals(current + 10, Rating.next(current, item, true, 9000))
+        assertEquals(current + 10, Rating.next(current, item, true, 9000, 10000))
+        assertEquals(current + 1, Rating.next(current, item, true, 9000, 6000))
+        assertEquals(current - 8, Rating.next(current, item, true, 12000, 6000))
+        assertEquals(current - 30, Rating.next(current, item, false, 1, 6000))
+        assertEquals(current - 30, Rating.next(current, item, false, 999999, 6000))
+    }
+
+    @Test fun paceBaselinesAreBoundedAndEveryGradedAnswerChangesRating() {
+        val item = Exercise("compensation", "", "1", "", 1000, 12)
+        val current = Rating.INITIAL
+        for (elapsed in 0L..36000L step 100L) {
+            assertEquals(Rating.next(current, item, true, elapsed, 4000), Rating.next(current, item, true, elapsed, 1))
+            assertEquals(Rating.next(current, item, true, elapsed, 36000), Rating.next(current, item, true, elapsed, Long.MAX_VALUE))
+            assertEquals(Rating.next(current, item, true, elapsed), Rating.next(current, item, true, elapsed, 0))
+            assertNotEquals(current, Rating.next(current, item, true, elapsed))
+            assertTrue(Rating.next(current, item, true, elapsed) > Rating.next(current, item, false, elapsed))
+        }
+    }
+
     private fun assertFails(block: () -> Unit) {
         try {
             block()

@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,9 +31,13 @@ class TrainingFlowTest {
         app.onNodeWithText("Browse course").performScrollTo().performClick()
         app.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Square recall"))
         app.onNodeWithText("Square recall").performClick()
+        app.onNodeWithText("Worked example").assertExists()
+        app.onNodeWithText("More practice").performScrollTo().performClick()
+        awaitText("Start drill")
+        app.onNodeWithText("Square recall").assertExists()
         app.onNode(hasSetTextAction() and hasText("From")).performScrollTo().performTextReplacement("2")
         app.onNode(hasSetTextAction() and hasText("Through")).performScrollTo().performTextReplacement("2")
-        app.onNodeWithText("Practice · 10 answers").performScrollTo().performClick()
+        app.onNodeWithText("Start drill").performScrollTo().performClick()
 
         repeat(10) { index ->
             awaitText("2²")
@@ -51,22 +54,36 @@ class TrainingFlowTest {
         }
         awaitText("Round complete")
         app.onNodeWithText("10 / 10").assertExists()
-        app.onNodeWithText("‹  Technique").performClick()
-        app.onNodeWithText("‹  Course").performScrollTo().performClick()
-        app.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        app.onNodeWithText("‹  Train").performClick()
+        app.onNodeWithText("‹  Drills").performClick()
         app.onNodeWithText("Progress").performClick()
 
         val after = runBlocking { withTimeout(20_000) { history.progress.first() } }
         assertEquals(before.answers + 10, after.answers)
         assertEquals(before.totalCorrect + 10, after.totalCorrect)
-        assertTrue(after.rating > before.rating)
         awaitText("Peak ${after.peakRating}  ·  ${after.answers} answers")
+        app.onAllNodesWithText(after.rating.toString()).onFirst().assertExists()
         app.onNodeWithText("Rating history").assertExists()
         app.onNode(hasText("▾", substring = true) and hasClickAction()).performScrollTo().performClick()
         app.onNodeWithText("Square recall · 10 answers · 2–2").performClick()
         app.onNodeWithText("Personal best").performScrollTo().assertIsDisplayed()
         app.onNodeWithText("Average time per correct answer").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun timedAllTopicsRoundOffersOptionalClockBonusAndCanBeEnded() {
+        app.onNodeWithText("Drills").performClick()
+        app.onNodeWithText("All topics").assertExists()
+        app.onNodeWithText("1 min").performClick()
+        val bonus = app.onNodeWithText("Add 5 seconds per correct answer")
+        bonus.assertIsOff().performClick().assertIsOn()
+        app.onNodeWithText("Start drill").performScrollTo().performClick()
+        awaitText("Timed course mix")
+        app.onNodeWithContentDescription("Fraction bar").assertExists()
+        app.onNodeWithContentDescription("Backspace").assertExists()
+        app.onNodeWithText("End").performScrollTo().performClick()
+        app.onNodeWithText("End round").performClick()
+        awaitText("Start drill")
+        app.onNodeWithText("Add 5 seconds per correct answer").assertIsOn()
     }
 
     @Test

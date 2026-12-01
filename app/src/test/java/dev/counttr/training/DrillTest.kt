@@ -49,6 +49,37 @@ class DrillTest {
         assertEquals(5, end.answered)
     }
 
+    @Test fun optionalClockBonusSurvivesALateDatabaseWriteAndOnlyRewardsCorrectAnswers() {
+        val drill = round(DrillMode.AllTimed).copy(durationSeconds = 180, bonusSeconds = 5)
+        val item = drill.exercise()
+        val submitted = drill.copy(pending = Submission(item.answer, 8_000, false))
+        val right = submitted.recordResult(item, true, 3, drill.deadline + 400)
+        assertEquals(drill.deadline + 5_000, right.deadline)
+        assertEquals(3, right.ratingChange)
+        assertFalse(right.finishing)
+        val wrong = submitted.recordResult(item, false, -10, drill.deadline + 400)
+        assertEquals(drill.deadline, wrong.deadline)
+        assertTrue(wrong.finishing)
+        val disabled = submitted.copy(bonusSeconds = 0).recordResult(item, true, 3, drill.deadline + 400)
+        assertEquals(drill.deadline, disabled.deadline)
+        assertTrue(disabled.finishing)
+    }
+
+    @Test fun allTopicsTimedSamplesTheWholeCourseAcrossRepeatedBlocks() {
+        val drill = round(DrillMode.AllTimed).copy(durationSeconds = 60)
+        assertTrue(drill.allTopics && drill.timed)
+        val study = Curriculum.lessons
+        repeat(3) { block ->
+            val levels = (0 until practiceLength).map { item ->
+                study.indexOfFirst { it.id == drill.copy(answered = block * practiceLength + item).exercise().lessonId }
+            }
+            assertEquals(10, levels.toSet().size)
+            assertTrue(levels.any { it in 0..2 })
+            assertTrue(levels.any { it >= study.size - 3 })
+        }
+        assertFalse(round(DrillMode.Sprint).allTopics)
+    }
+
     @Test fun practiceFeedbackKeepsTheAnsweredProblemAndItsTime() {
         val drill = round()
         val exercise = drill.exercise()

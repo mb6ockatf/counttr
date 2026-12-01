@@ -2,17 +2,22 @@
 
 An offline Android mental arithmetic trainer. One English-language course takes you from interview arithmetic to three-digit multiplication, approximate roots, mental reciprocals, calendar calculations, and mixed problems. Open any of the 28 techniques or follow the course in order.
 
-## Train
+## Study and Drills
 
-1. Open **Train → Learn technique** for a recognition cue and a worked example. In practice, enter a numeric answer and read the solution. The phone keypad supports digits, sign, decimal point, fractions, backspace, and Enter. A physical keyboard also works.
-2. Practice ten answers, take a sixty-second sprint on one technique, or choose the three-minute mixed interview benchmark. The full-course mix draws ten problems from across the curriculum.
-3. Choose any inclusive range from 1 to 100 for squares, cubes and their inverse drills. Two consecutive correct answers at target speed mark a table entry as reliably recalled. The next practice round brings back entries that still need work.
-4. Open **Progress** to see rating history, personal bests, average time per correct answer, accuracy, and estimation error. Select a mode and table range to compare like sessions. Tap a point for its result.
-5. Choose one of ten palettes in **Appearance**. Sunlight favors high contrast. Night uses a black background and warm text. Your selection persists between launches.
+- Open **Study** to read a technique, its recognition cue and a worked example at your own pace. Choose **More practice** on a lesson to open Drills with that topic selected.
+- Open **Drills** directly to practice one topic or all 28. Untimed rounds contain ten problems. Timed rounds start at one or three minutes and can add five seconds for every correct answer. The three-minute interview benchmark uses a fixed mix of interview topics.
+- Enter answers on the phone keypad. The fraction bar sits at the top left, backspace at the top right, and Enter spans the bottom row. A physical keyboard also works.
+- For squares, cubes, and their inverses, choose any inclusive range from 1 to 100. Two consecutive correct answers within the target time mark an entry as reliably recalled.
+- **Progress** shows rating history, PBs, speed, accuracy and estimation error. Timed PBs are grouped by duration and clock bonus so that sessions with different rules have separate records. Tap a point to inspect the result.
+- **Appearance** offers ten palettes, including Sunlight for high contrast and Night for a dark room.
 
 ### Solo rating
 
-You start at 1,000. Every submitted answer updates the same rating. A correct answer earns more when the problem is difficult relative to your rating, and a slower correct answer earns fewer points. A mistake costs more on an easier problem. Lesson reading is untimed. An expired timed set counts an unanswered prompt as a miss when it was available for its target time, or when the whole set went unanswered. Ending a round early keeps recorded answers. Only completed rounds qualify for personal bests.
+You start at 1,000. Every submitted drill answer affects the same rating. Once you have three correct answers on a topic, your usual pace is the median of your last seven correct response times on that topic (or all available if fewer than seven). The reference time stays between one third and three times the technique's target. Until you have enough history, the target itself is used.
+
+A correct answer at your usual pace earns 1–20 points depending on difficulty. Beyond that pace the reward falls, reaching an eight-point loss at twice your usual time. Wrong answers and scored timeouts cost 20–40 points, with larger penalties for easier problems. The optional clock bonus changes the available seconds only.
+
+Timed drills score an unanswered final prompt as a miss if it was available for its target time or the whole set went unanswered. Ending early keeps the ratings from submitted answers. Only completed rounds qualify for PBs.
 
 ## Build and test
 

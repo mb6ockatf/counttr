@@ -20,18 +20,60 @@ import kotlinx.coroutines.CancellationException
 private enum class Page { Home, Course, Lesson, Drill }
 
 @Composable
-fun TrainingScreen(history: HistoryRepository, onImmersiveChange: (Boolean) -> Unit = {}) {
+fun TrainingScreen(
+    history: HistoryRepository, onPractice: (String) -> Unit, onImmersiveChange: (Boolean) -> Unit = {},
+) {
     val progress by history.progress.collectAsState(initial = TrainingProgress())
     val browsing = rememberSaveableStateHolder()
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var fromCourse by rememberSaveable { mutableStateOf(false) }
     var lessonId by rememberSaveable { mutableStateOf(Curriculum.lessons.first().id) }
+    fun back() {
+        page = if (page == Page.Lesson && fromCourse) Page.Course else Page.Home
+    }
+    fun visit(id: String, viaCourse: Boolean) {
+        lessonId = id
+        fromCourse = viaCourse
+        page = Page.Lesson
+    }
+    LaunchedEffect(Unit) { onImmersiveChange(false) }
+    BackHandler(enabled = page != Page.Home, onBack = ::back)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+            when (page) {
+                Page.Home, Page.Drill -> StudyHome(progress, openLesson = { visit(it.id, false) }, browse = { page = Page.Course })
+                Page.Course -> browsing.SaveableStateProvider("course") {
+                    CourseScreen(progress, openLesson = { visit(it.id, true) }, back = ::back)
+                }
+                Page.Lesson -> browsing.SaveableStateProvider(lessonId) {
+                    TechniqueScreen(Curriculum.byId(lessonId), progress, back = ::back,
+                        backLabel = if (fromCourse) "Course" else "Study", practice = { onPractice(lessonId) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DrillsScreen(
+    history: HistoryRepository, requestedTopic: String? = null, onTopicConsumed: () -> Unit = {},
+    onImmersiveChange: (Boolean) -> Unit = {},
+) {
+    val progress by history.progress.collectAsState(initial = TrainingProgress())
+    val browsing = rememberSaveableStateHolder()
+    var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
     var drill by rememberSaveable { mutableStateOf<Drill?>(null) }
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     val latestImmersive by rememberUpdatedState(onImmersiveChange)
-    LaunchedEffect(page) { latestImmersive(page != Page.Home) }
+    LaunchedEffect(drill != null) { latestImmersive(drill != null) }
+    LaunchedEffect(requestedTopic) {
+        if (requestedTopic != null) {
+            lessonId = requestedTopic
+            onTopicConsumed()
+        }
+    }
     DisposableEffect(Unit) { onDispose { latestImmersive(false) } }
 
     val current = drill
@@ -39,32 +81,22 @@ fun TrainingScreen(history: HistoryRepository, onImmersiveChange: (Boolean) -> U
         current?.takeUnless { it.finishing || it.finished }?.exercise()
     }
     fun closeDrill() {
-        page = when (drill?.mode) {
-            DrillMode.Benchmark -> Page.Home
-            DrillMode.Mixed -> Page.Course
-            else -> Page.Lesson
-        }
         drill = null
         confirmLeave = false
         error = false
     }
     fun back() {
-        when (page) {
-            Page.Course -> page = Page.Home
-            Page.Lesson -> page = if (fromCourse) Page.Course else Page.Home
-            Page.Drill -> when {
-                current == null || current.finished -> closeDrill()
-                current.showFeedback && current.answered >= practiceLength -> drill = current.advance()
-                current.pending == null && !current.finishing -> confirmLeave = true
-            }
-            Page.Home -> Unit
+        when {
+            current == null || current.finished -> closeDrill()
+            current.showFeedback && current.answered >= practiceLength -> drill = current.advance()
+            current.pending == null && !current.finishing -> confirmLeave = true
         }
     }
-    BackHandler(enabled = page != Page.Home && !confirmLeave) { back() }
-    fun start(mode: DrillMode, first: Int, last: Int) {
-        drill = Drill(mode, lessonId, first, last, progress.tableMastery[lessonId].orEmpty().toList(),
-            progress.tableNeedsPractice[lessonId].orEmpty().toList())
-        page = Page.Drill
+    BackHandler(enabled = current != null && !confirmLeave) { back() }
+    fun start(mode: DrillMode, first: Int, last: Int, duration: Int, bonus: Int) {
+        val topic = lessonId ?: Curriculum.lessons.first().id
+        drill = Drill(mode, topic, first, last, progress.tableMastery[topic].orEmpty().toList(),
+            progress.tableNeedsPractice[topic].orEmpty().toList(), durationSeconds = duration, bonusSeconds = bonus)
         error = false
     }
     fun submit() {
@@ -89,7 +121,8 @@ fun TrainingScreen(history: HistoryRepository, onImmersiveChange: (Boolean) -> U
                 val attempt = AttemptInput(sessionId = active.sessionId, ordinal = active.answered,
                     mode = active.mode.storageName, exercise = exercise, input = submission.input,
                     correct = right, elapsedMs = submission.elapsedMs,
-                    rangeStart = active.lower.takeIf { table }, rangeEnd = active.upper.takeIf { table })
+                    rangeStart = active.lower.takeIf { table }, rangeEnd = active.upper.takeIf { table },
+                    durationSeconds = active.durationSeconds, bonusSeconds = active.bonusSeconds, allTopics = active.allTopics)
                 val saved = history.record(attempt, completeSession = submission.timeout ||
                     (!active.timed && active.answered + 1 == practiceLength))
                 drill = active.recordResult(exercise, saved.correct, saved.ratingAfter - saved.ratingBefore,
@@ -108,39 +141,31 @@ fun TrainingScreen(history: HistoryRepository, onImmersiveChange: (Boolean) -> U
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-            when (page) {
-                Page.Home -> TrainHome(progress, openLesson = {
-                    lessonId = it.id; fromCourse = false; page = Page.Lesson
-                }, browse = { page = Page.Course }, startBenchmark = { start(DrillMode.Benchmark, 1, 100) })
-                Page.Course -> browsing.SaveableStateProvider("course") {
-                    CourseScreen(progress, openLesson = {
-                        lessonId = it.id; fromCourse = true; page = Page.Lesson
-                    }, mix = { start(DrillMode.Mixed, 1, 100) }, back = ::back)
+            if (current == null) {
+                browsing.SaveableStateProvider("setup") {
+                    DrillSetup(lessonId, progress, select = { lessonId = it }, start = ::start)
                 }
-                Page.Lesson -> browsing.SaveableStateProvider(lessonId) {
-                    TechniqueScreen(Curriculum.byId(lessonId), progress,
-                        back = ::back, backLabel = if (fromCourse) "Course" else "Train", start = ::start)
-                }
-                Page.Drill -> if (current != null) {
-                    when {
-                        error -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Couldn’t save this round", style = MaterialTheme.typography.titleLarge)
-                            Text("Your answer is still here.")
-                            Button({ error = false; retry++ }) { Text("Try saving again") }
-                        }
-                        current.finished -> DrillSummary(current, onAgain = { start(current.mode, current.lower, current.upper) },
-                            onClose = ::closeDrill)
-                        current.finishing || exercise == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                        else -> DrillScreen(current, exercise, onKey = { symbol -> drill = drill?.key(symbol) },
-                            onSubmit = ::submit, onNext = { drill = drill?.takeIf { it.showFeedback }?.advance() ?: drill },
-                            onExit = ::back, onExpiry = {
-                                val active = drill
-                                if (active != null && active.expired(SystemClock.elapsedRealtime())) {
-                                    drill = active.expire(SystemClock.elapsedRealtime(), exercise)
-                                    confirmLeave = false
-                                }
-                            })
+            } else {
+                when {
+                    error -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Couldn’t save this round", style = MaterialTheme.typography.titleLarge)
+                        Text("Your answer is still here.")
+                        Button({ error = false; retry++ }) { Text("Try saving again") }
                     }
+                    current.finished -> DrillSummary(current, onAgain = {
+                        start(current.mode, current.lower, current.upper, current.durationSeconds, current.bonusSeconds)
+                    },
+                        onClose = ::closeDrill)
+                    current.finishing || exercise == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    else -> DrillScreen(current, exercise, onKey = { symbol -> drill = drill?.key(symbol) },
+                        onSubmit = ::submit, onNext = { drill = drill?.takeIf { it.showFeedback }?.advance() ?: drill },
+                        onExit = ::back, onExpiry = {
+                            val active = drill
+                            if (active != null && active.expired(SystemClock.elapsedRealtime())) {
+                                drill = active.expire(SystemClock.elapsedRealtime(), exercise)
+                                confirmLeave = false
+                            }
+                        })
                 }
             }
         }

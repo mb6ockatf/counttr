@@ -33,6 +33,13 @@ data class AttemptInput(
     val elapsedMs: Long,
     val rangeStart: Int? = null,
     val rangeEnd: Int? = null,
+    val durationSeconds: Int = when (mode) {
+        "benchmark" -> 180
+        "sprint", "all-timed" -> 60
+        else -> 0
+    },
+    val bonusSeconds: Int = 0,
+    val allTopics: Boolean = mode in setOf("benchmark", "mixed", "all-timed"),
 )
 
 data class RecordedAttempt(val ratingBefore: Int, val ratingAfter: Int, val correct: Boolean)
@@ -70,18 +77,24 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             }
 
             val exercise = attempt.exercise
-            val lesson = if (attempt.mode == "benchmark" || attempt.mode == "mixed") "" else exercise.lessonId
+            val settings = SetRow(
+                sessionId = attempt.sessionId, mode = attempt.mode,
+                lessonId = if (attempt.allTopics) "" else exercise.lessonId,
+                rangeStart = attempt.rangeStart, rangeEnd = attempt.rangeEnd,
+                durationSeconds = attempt.durationSeconds, bonusSeconds = attempt.bonusSeconds,
+                allTopics = attempt.allTopics,
+            )
             val session = dao.session(attempt.sessionId)
             if (session == null) {
-                dao.insertSession(SetRow(attempt.sessionId, attempt.mode, lesson, attempt.rangeStart, attempt.rangeEnd))
+                dao.insertSession(settings)
             } else {
-                check(!session.finished && session.mode == attempt.mode && session.lessonId == lesson &&
-                    session.rangeStart == attempt.rangeStart && session.rangeEnd == attempt.rangeEnd)
+                check(session == settings)
             }
 
             val elapsed = attempt.elapsedMs.coerceAtLeast(0L)
             val before = dao.currentRating() ?: Rating.INITIAL
-            val after = Rating.next(before, exercise, attempt.correct, elapsed)
+            val typical = medianCorrectTime(dao.recentCorrectTimes(exercise.lessonId))
+            val after = Rating.next(before, exercise, attempt.correct, elapsed, typical)
             val error = exercise.referenceValue?.takeIf { it != 0.0 }?.let { reference ->
                 NumericInput.value(attempt.input)?.let { abs((it - reference) / reference) }
             }?.takeIf { it.isFinite() }
@@ -108,13 +121,22 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
 
         fun open(context: Context): HistoryRepository = instance ?: synchronized(this) {
             instance ?: HistoryRepository(
-                Room.databaseBuilder(context.applicationContext, HistoryDatabase::class.java, "counttr.db").build()
+                Room.databaseBuilder(context.applicationContext, HistoryDatabase::class.java, "counttr.db")
+                    .addMigrations(migration1To2).build()
             ).also { instance = it }
         }
     }
 }
 
 private fun AttemptRow.result() = RecordedAttempt(ratingBefore, ratingAfter, correct)
+
+private fun medianCorrectTime(recent: List<Long>): Long? {
+    if (recent.size < 3) return null
+    val sorted = recent.sorted()
+    val lower = sorted[(sorted.size - 1) / 2]
+    val upper = sorted[sorted.size / 2]
+    return lower + (upper - lower) / 2
+}
 
 private fun List<RecallRow>.basesByLesson(): Map<String, Set<Int>> =
     groupBy { it.lessonId }.mapValues { (_, entries) -> entries.mapTo(mutableSetOf()) { it.base } }

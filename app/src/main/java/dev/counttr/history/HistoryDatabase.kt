@@ -1,6 +1,7 @@
 package dev.counttr.history
 
 import androidx.room.Dao
+import androidx.room.ColumnInfo
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -10,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "sets")
@@ -20,6 +23,9 @@ internal data class SetRow(
     val rangeStart: Int?,
     val rangeEnd: Int?,
     val finished: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val durationSeconds: Int,
+    @ColumnInfo(defaultValue = "0") val bonusSeconds: Int,
+    @ColumnInfo(defaultValue = "0") val allTopics: Boolean,
 )
 
 @Entity(
@@ -59,6 +65,9 @@ internal data class SetSummary(
     val rangeStart: Int?,
     val rangeEnd: Int?,
     val finished: Boolean,
+    val durationSeconds: Int,
+    val bonusSeconds: Int,
+    val allTopics: Boolean,
     val attempts: Int,
     val correct: Int,
     val elapsedMs: Long,
@@ -85,6 +94,12 @@ internal interface HistoryDao {
 
     @Query("SELECT ratingAfter FROM attempts ORDER BY sequence DESC LIMIT 1")
     suspend fun currentRating(): Int?
+
+    @Query("""
+        SELECT elapsedMs FROM attempts WHERE lessonId = :lessonId AND correct = 1
+        ORDER BY sequence DESC LIMIT 7
+    """)
+    suspend fun recentCorrectTimes(lessonId: String): List<Long>
 
     @Insert
     suspend fun insertAttempt(attempt: AttemptRow)
@@ -129,7 +144,18 @@ internal interface HistoryDao {
     fun summaries(): Flow<List<SetSummary>>
 }
 
-@Database(entities = [SetRow::class, AttemptRow::class, RecallRow::class], version = 1, exportSchema = true)
+internal val migration1To2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE sets ADD COLUMN durationSeconds INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE sets ADD COLUMN bonusSeconds INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE sets ADD COLUMN allTopics INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE sets SET durationSeconds = 60 WHERE mode = 'sprint'")
+        db.execSQL("UPDATE sets SET durationSeconds = 180 WHERE mode = 'benchmark'")
+        db.execSQL("UPDATE sets SET allTopics = 1 WHERE mode IN ('mixed', 'benchmark')")
+    }
+}
+
+@Database(entities = [SetRow::class, AttemptRow::class, RecallRow::class], version = 2, exportSchema = true)
 internal abstract class HistoryDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
 }

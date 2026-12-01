@@ -1,6 +1,7 @@
 package dev.counttr.history
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import java.util.UUID
 
@@ -32,7 +34,8 @@ class HistoryRepositoryTest {
     private val square = Exercise("squares", "37²", "1369", "37 × 37", 1000, 5, tableBase = 37)
 
     private fun openDatabase() {
-        database = Room.databaseBuilder(context, HistoryDatabase::class.java, databaseName).build()
+        database = Room.databaseBuilder(context, HistoryDatabase::class.java, databaseName)
+            .addMigrations(migration1To2).build()
         repository = HistoryRepository(database)
     }
 
@@ -114,7 +117,8 @@ class HistoryRepositoryTest {
     @Test
     fun mixedSetSummaryCombinesLessonsAndExcludesTimeoutsFromCorrectSpeed() = runBlocking {
         withTimeout(20_000) {
-            val first = recall(0).copy(mode = "benchmark", rangeStart = null, rangeEnd = null)
+            val first = recall(0).copy(mode = "benchmark", rangeStart = null, rangeEnd = null,
+                durationSeconds = 180, allTopics = true)
             repository.record(first)
             val estimate = Exercise("square-estimate", "Square root of 145", "12.04", "", 1000, 15,
                 referenceValue = kotlin.math.sqrt(145.0))
@@ -134,5 +138,94 @@ class HistoryRepositoryTest {
             assertEquals(last.ratingAfter, end.ratingBefore)
             assertEquals(end.ratingAfter - Rating.INITIAL, set.ratingChange)
         }
+    }
+
+    @Test
+    fun recentTypicalPaceUsesPreviousCorrectAnswersFromOnlyThisTopic() = runBlocking {
+        withTimeout(20_000) {
+            val times = listOf(500L, 500L, 2000L, 4000L, 6000L, 7000L, 8000L, 9000L, 15000L)
+            times.forEachIndexed { ordinal, time ->
+                val result = repository.record(recall(ordinal).copy(elapsedMs = time))
+                if (ordinal < 3) {
+                    assertEquals(Rating.next(result.ratingBefore, square, true, time), result.ratingAfter)
+                }
+            }
+            repository.record(recall(0).copy(sessionId = "unrelated", exercise = square.copy(lessonId = "cubes"),
+                elapsedMs = 500L))
+            repository.record(recall(9).copy(correct = false, input = "", elapsedMs = 500L))
+            val result = repository.record(recall(10).copy(elapsedMs = 9000L))
+            assertEquals(Rating.next(result.ratingBefore, square, true, 9000L, 7000L), result.ratingAfter)
+            assertTrue(result.ratingAfter != Rating.next(result.ratingBefore, square, true, 9000L))
+        }
+    }
+
+    @Test
+    fun timedBestsUseEarnedSecondsAndGroupOnlyIdenticalOptions() = runBlocking {
+        withTimeout(20_000) {
+            val first = recall(0).copy(mode = "all-timed", allTopics = true, rangeStart = null, rangeEnd = null,
+                durationSeconds = 90, bonusSeconds = 5)
+            repository.record(first)
+            repository.record(first.copy(ordinal = 1), completeSession = true)
+            repository.record(first.copy(sessionId = "second", bonusSeconds = 0), completeSession = true)
+            repository.record(first.copy(sessionId = "third", durationSeconds = 60), completeSession = true)
+            val sets = repository.sets.first()
+            assertEquals(3, sets.groupBy { it.category() }.size)
+            assertEquals(1.2, sets.first().correctPerMinute(), 0.000001)
+            assertEquals(60.0 / 90, sets[1].correctPerMinute(), 0.000001)
+            assertTrue(sets.first().category().title.contains("+5 s/correct"))
+        }
+    }
+
+    @Test
+    fun versionOneMigrationPreservesAnswersRatingsMasteryAndLegacyTimedGroups() = runBlocking {
+        withTimeout(20_000) {
+            database.close()
+            context.deleteDatabase(databaseName)
+            val name = "dev.counttr.history.HistoryDatabase/1.json"
+            val schema = InstrumentationRegistry.getInstrumentation().context.assets.open(name).bufferedReader().use {
+                JSONObject(it.readText()).getJSONObject("database")
+            }
+            context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { legacy ->
+                createLegacySchema(legacy, schema)
+                listOf("practice", "sprint", "mixed", "benchmark").forEachIndexed { index, mode ->
+                    val lessonId = if (mode == "practice" || mode == "sprint") "squares" else ""
+                    legacy.execSQL("INSERT INTO sets VALUES (?, ?, ?, NULL, NULL, 1)", arrayOf(mode, mode, lessonId))
+                    legacy.execSQL("""
+                        INSERT INTO attempts (sessionId, ordinal, lessonId, prompt, expected, input, correct,
+                            elapsedMs, ratingBefore, ratingAfter, createdAt)
+                        VALUES (?, 0, 'squares', '37²', '1369', '1369', 1, 4500, ?, ?, 1000)
+                    """, arrayOf<Any>(mode, 1020 + index, 1021 + index))
+                }
+                legacy.execSQL("INSERT INTO recall VALUES ('squares', 37, 2)")
+                legacy.version = 1
+            }
+            openDatabase()
+            val progress = repository.progress.first()
+            assertEquals(1024, progress.rating)
+            assertEquals(4, progress.answers)
+            assertEquals(setOf(37), progress.tableMastery["squares"])
+            val sets = repository.sets.first()
+            assertEquals(listOf(0, 60, 0, 180), sets.map { it.durationSeconds })
+            assertEquals(listOf(false, false, true, true), sets.map { it.allTopics })
+            assertTrue(sets.all { it.bonusSeconds == 0 && it.finished })
+            assertEquals(1 / 3.0, sets.last().correctPerMinute(), 0.000001)
+            assertEquals(1024, repository.record(recall(0)).ratingBefore)
+        }
+    }
+
+    private fun createLegacySchema(legacy: SQLiteDatabase, schema: JSONObject) {
+        val tables = schema.getJSONArray("entities")
+        repeat(tables.length()) { tableIndex ->
+            val table = tables.getJSONObject(tableIndex)
+            val placeholder = "${'$'}{TABLE_NAME}"
+            val name = table.getString("tableName")
+            legacy.execSQL(table.getString("createSql").replace(placeholder, name))
+            val indices = table.optJSONArray("indices")
+            if (indices != null) repeat(indices.length()) { index ->
+                legacy.execSQL(indices.getJSONObject(index).getString("createSql").replace(placeholder, name))
+            }
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        repeat(setup.length()) { legacy.execSQL(setup.getString(it)) }
     }
 }

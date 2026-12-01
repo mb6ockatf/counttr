@@ -109,20 +109,35 @@ fun ProgressScreen(history: HistoryRepository, modifier: Modifier = Modifier) {
     }
 }
 
-private data class Category(val mode: String, val lessonId: String, val from: Int?, val to: Int?) {
-    val key = listOf(mode, lessonId, from, to).joinToString("|")
+internal data class Category(
+    val mode: String,
+    val lessonId: String,
+    val from: Int?,
+    val to: Int?,
+    val durationSeconds: Int,
+    val bonusSeconds: Int,
+    val allTopics: Boolean,
+) {
+    val key = listOf(mode, lessonId, from, to, durationSeconds, bonusSeconds, allTopics).joinToString("|")
     val title: String
         get() {
-            if (mode == "benchmark") return "Mixed benchmark · 3 min"
-            if (mode == "mixed") return "Full-course mix · 10 answers"
-            val lesson = lessonNames[lessonId] ?: lessonId
-            val kind = if (mode == "sprint") "1 min" else "10 answers"
+            val lesson = when {
+                mode == "benchmark" -> "Mixed benchmark"
+                allTopics -> "Full-course mix"
+                else -> lessonNames[lessonId] ?: lessonId
+            }
+            val kind = when {
+                durationSeconds == 0 -> "10 answers"
+                durationSeconds % 60 == 0 -> "${durationSeconds / 60} min"
+                else -> "$durationSeconds s"
+            }
             val range = if (from != null && to != null) " · $from–$to" else ""
-            return "$lesson · $kind$range"
+            val bonus = if (bonusSeconds > 0) " · +$bonusSeconds s/correct" else ""
+            return "$lesson · $kind$range$bonus"
         }
 }
 
-private fun SetSummary.category() = Category(mode, lessonId, rangeStart, rangeEnd)
+internal fun SetSummary.category() = Category(mode, lessonId, rangeStart, rangeEnd, durationSeconds, bonusSeconds, allTopics)
 
 @Composable
 private fun CategoryMenu(selected: Category, categories: List<Category>, onSelect: (Category) -> Unit) {
@@ -159,17 +174,17 @@ private class GroupStats(sets: List<SetSummary>) {
     private val correct = sets.sumOf { it.correct }
     val accuracy = (correct * 100.0 / sets.sumOf { it.attempts }).roundToInt()
     val meanSeconds = if (correct > 0) sets.sumOf { (it.avgCorrectMs ?: 0.0) * it.correct } / (1000 * correct.toDouble()) else null
-    val personalBests = sets.filter { it.finished }.map {
-        val minutes = when (it.mode) {
-            "benchmark" -> 3.0
-            "sprint" -> 1.0
-            else -> it.elapsedMs.coerceAtLeast(1L) / 60_000.0
-        }
-        Point(it.correct / minutes, it)
-    }
+    val personalBests = sets.filter { it.finished }.map { Point(it.correctPerMinute(), it) }
     val speed = sets.mapNotNull { set -> set.avgCorrectMs?.let { Point(it / 1000, set) } }
     val precision = sets.map { Point(it.correct * 100.0 / it.attempts, it) }
     val error = sets.mapNotNull { set -> set.avgRelativeError?.let { Point(it * 100.0, set) } }
+}
+
+internal fun SetSummary.correctPerMinute(): Double {
+    val minutes = if (durationSeconds > 0) {
+        (durationSeconds + bonusSeconds.toLong() * correct) / 60.0
+    } else elapsedMs.coerceAtLeast(1L) / 60_000.0
+    return correct / minutes
 }
 
 @Composable

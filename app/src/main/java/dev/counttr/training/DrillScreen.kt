@@ -37,9 +37,9 @@ internal fun DrillScreen(
 ) {
     val focus = remember { FocusRequester() }
     val scroll = rememberScrollState()
-    val secondsLeft = remember(drill.sessionId) { mutableIntStateOf(drill.mode.seconds) }
+    val secondsLeft = remember(drill.sessionId) { mutableIntStateOf(drill.durationSeconds) }
     val expire by rememberUpdatedState(onExpiry)
-    LaunchedEffect(drill.sessionId) {
+    LaunchedEffect(drill.sessionId, drill.deadline) {
         if (drill.timed) {
             do {
                 val now = SystemClock.elapsedRealtime()
@@ -86,12 +86,12 @@ internal fun DrillScreen(
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             LinearProgressIndicator(
-                progress = { if (drill.timed) secondsLeft.intValue.toFloat() / drill.mode.seconds
+                progress = { if (drill.timed) (secondsLeft.intValue.toFloat() / drill.clockSeconds).coerceIn(0f, 1f)
                     else drill.answered.toFloat() / practiceLength }, modifier = Modifier.fillMaxWidth(),
             )
             val title = when (drill.mode) {
                 DrillMode.Benchmark -> "Interview arithmetic"
-                DrillMode.Mixed -> "Course challenge"
+                DrillMode.Mixed, DrillMode.AllTimed -> "Course challenge"
                 else -> Curriculum.byId(exercise.lessonId).title
             }
             Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
@@ -126,35 +126,35 @@ internal fun DrillScreen(
                             textAlign = TextAlign.End, style = MaterialTheme.typography.headlineSmall)
                     }
                 }
-                listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"),
-                    listOf("±", "0", "."), listOf("/", "⌫", "Enter")).forEach { row ->
+                if (drill.timed) {
+                    val previous = if (drill.previousCorrect) "Correct" else "Answer was ${drill.misses.lastOrNull()?.answer.orEmpty()}"
+                    val time = if (drill.previousCorrect && drill.bonusSeconds > 0) " · +${drill.bonusSeconds} s" else ""
+                    Text(if (drill.answered == 0) "Every submitted answer affects your rating."
+                        else "Previous: $previous   ·   Rating ${signed(drill.previousChange)}$time",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                listOf(listOf("/", "⌫"), listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"),
+                    listOf("±", "0", ".")).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { label ->
-                            val modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            if (label == "Enter") {
-                                Button(onSubmit, modifier, enabled = editable && NumericInput.isValid(drill.input),
-                                    shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(4.dp)) { Text("Enter") }
-                            } else {
-                                val description = when (label) {
-                                    "±" -> "Change sign"
-                                    "." -> "Decimal point"
-                                    "/" -> "Fraction bar"
-                                    "⌫" -> "Backspace"
-                                    else -> label
-                                }
-                                FilledTonalButton({ onKey(label) }, modifier.semantics { contentDescription = description },
-                                    enabled = editable, contentPadding = PaddingValues(4.dp), shape = RoundedCornerShape(12.dp)) {
-                                    Text(label, fontSize = 21.sp, fontWeight = FontWeight.Medium)
-                                }
+                            val description = when (label) {
+                                "±" -> "Change sign"
+                                "." -> "Decimal point"
+                                "/" -> "Fraction bar"
+                                "⌫" -> "Backspace"
+                                else -> label
+                            }
+                            FilledTonalButton({ onKey(label) }, Modifier.weight(1f).heightIn(min = 48.dp)
+                                .semantics { contentDescription = description }, enabled = editable,
+                                contentPadding = PaddingValues(4.dp), shape = RoundedCornerShape(12.dp)) {
+                                Text(label, fontSize = 21.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
                 }
-                if (drill.timed) {
-                    val previous = if (drill.previousCorrect) "Correct" else "Answer was ${drill.misses.lastOrNull()?.answer.orEmpty()}"
-                    Text(if (drill.answered == 0) "Every submitted answer affects your rating."
-                        else "Previous: $previous   ·   Rating ${signed(drill.previousChange)}",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onSubmit, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    enabled = editable && NumericInput.isValid(drill.input), shape = RoundedCornerShape(12.dp)) {
+                    Text("Enter")
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -166,11 +166,7 @@ internal fun DrillScreen(
 internal fun DrillSummary(drill: Drill, onAgain: () -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ReturnButton(when (drill.mode) {
-            DrillMode.Benchmark -> "Train"
-            DrillMode.Mixed -> "Course"
-            else -> "Technique"
-        }, onClose)
+        ReturnButton("Drills", onClose)
         Text(if (drill.complete) "Round complete" else "Round ended", style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold)
         Text(drill.mode.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)

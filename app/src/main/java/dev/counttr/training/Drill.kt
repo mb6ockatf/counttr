@@ -14,10 +14,11 @@ internal const val lessonGoal = 5
 private val partialAnswer = Regex("-?[0-9]*([.][0-9]*)?(/[0-9]*)?")
 
 internal enum class DrillMode(val label: String, val storageName: String, val seconds: Int) {
-    Practice("Technique practice", "practice", 0),
+    Practice("Topic drill", "practice", 0),
     Sprint("Timed sprint", "sprint", 60),
     Benchmark("Mixed benchmark", "benchmark", 180),
-    Mixed("Full-course mix", "mixed", 0)
+    Mixed("Full-course mix", "mixed", 0),
+    AllTimed("Timed course mix", "all-timed", 60)
 }
 
 internal data class Submission(val input: String, val elapsedMs: Long, val timeout: Boolean) : Serializable
@@ -48,10 +49,20 @@ internal data class Drill(
     val finishing: Boolean = false,
     val complete: Boolean = false,
     val finished: Boolean = false,
+    val durationSeconds: Int = mode.seconds,
+    val bonusSeconds: Int = 0,
 ) : Serializable {
+    private companion object {
+        private const val serialVersionUID = -5150574711116736090L
+    }
 
-    val timed: Boolean get() = mode.seconds > 0
-    val deadline: Long get() = started + mode.seconds * 1000L
+    private fun readResolve(): Any = if (durationSeconds == 0 && mode.seconds > 0)
+        copy(durationSeconds = mode.seconds) else this
+
+    val timed: Boolean get() = durationSeconds > 0
+    val allTopics: Boolean get() = mode == DrillMode.Mixed || mode == DrillMode.AllTimed || mode == DrillMode.Benchmark
+    val clockSeconds: Long get() = durationSeconds + correct.toLong() * bonusSeconds
+    val deadline: Long get() = started + clockSeconds * 1000L
 
     fun key(symbol: String): Drill {
         if (pending != null || showFeedback || finishing || finished) return this
@@ -72,7 +83,7 @@ internal data class Drill(
             val topics = Curriculum.benchmarkLessons
             return Trainer.generate(topics[index % topics.size].id, random)
         }
-        if (mode == DrillMode.Mixed) {
+        if (mode == DrillMode.Mixed || mode == DrillMode.AllTimed) {
             val topics = Curriculum.lessons
             val bands = (0 until practiceLength).shuffled(Random(seed))
             val band = bands[index % practiceLength]
@@ -105,14 +116,15 @@ internal data class Drill(
         val submission = requireNotNull(pending)
         val mistake = if (right) misses else
             (misses + Miss(exercise.prompt, submission.input, exercise.answer, exercise.explanation)).takeLast(8)
-        val end = timed && (expired(now) || submission.timeout)
-        return copy(
+        val updated = copy(
             answered = answered + 1, correct = correct + if (right) 1 else 0,
             ratingChange = ratingChange + delta, elapsedTotal = elapsedTotal + submission.elapsedMs,
             input = if (timed) "" else submission.input, pending = null, shown = now,
             showFeedback = !timed, previousCorrect = right, previousChange = delta,
-            misses = mistake, finishing = end, complete = end,
+            misses = mistake,
         )
+        val end = timed && (updated.expired(now) || submission.timeout)
+        return updated.copy(finishing = end, complete = end)
     }
 
     fun advance(now: Long = SystemClock.elapsedRealtime()): Drill = if (answered >= practiceLength)

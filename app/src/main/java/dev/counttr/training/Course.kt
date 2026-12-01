@@ -6,16 +6,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.counttr.domain.Curriculum
 import dev.counttr.domain.Lesson
@@ -24,11 +21,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-internal fun TrainHome(
+internal fun StudyHome(
     progress: TrainingProgress,
     openLesson: (Lesson) -> Unit,
     browse: () -> Unit,
-    startBenchmark: () -> Unit,
 ) {
     val course = Curriculum.lessons
     val next = course.firstOrNull { (progress.correctByLesson[it.id] ?: 0) < lessonGoal }
@@ -37,7 +33,7 @@ internal fun TrainHome(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("Train", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text("Study", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Personal rating", style = MaterialTheme.typography.labelLarge)
@@ -58,12 +54,11 @@ internal fun TrainHome(
                 Text(next.cue, style = MaterialTheme.typography.bodyLarge)
                 if (weak == next) Text(progress.practiceDetail(next), style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = { openLesson(next) }, modifier = Modifier.padding(top = 4.dp)) {
-                    Text(if ((progress.attemptedByLesson[next.id] ?: 0) == 0) "Learn technique" else "Continue practice")
+                    Text(if ((progress.attemptedByLesson[next.id] ?: 0) == 0) "Learn technique" else "Study technique")
                 }
             }
         }
         HorizontalDivider()
-        ActionRow("Mixed benchmark", "3 minutes · Interview arithmetic", startBenchmark)
         if (weak != null && weak != next) {
             ActionRow("Revisit ${weak.title}", progress.practiceDetail(weak), { openLesson(weak) })
         }
@@ -122,16 +117,13 @@ private fun ActionRow(title: String, detail: String, action: () -> Unit) {
 }
 
 @Composable
-internal fun CourseScreen(progress: TrainingProgress, openLesson: (Lesson) -> Unit, mix: () -> Unit, back: () -> Unit) {
+internal fun CourseScreen(progress: TrainingProgress, openLesson: (Lesson) -> Unit, back: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
         item {
-            ReturnButton("Train", back)
+            ReturnButton("Study", back)
             Text("Course", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             Text("Five correct answers mark a technique as practiced. Open any technique to train.",
                 Modifier.padding(top = 8.dp, bottom = 16.dp), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(mix, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                Text("Full-course mix · 10 answers")
-            }
         }
         items(Curriculum.lessons, key = { it.id }) { lesson ->
             val count = progress.correctByLesson[lesson.id] ?: 0
@@ -150,14 +142,8 @@ internal fun ReturnButton(label: String, onClick: () -> Unit) {
 @Composable
 internal fun TechniqueScreen(
     lesson: Lesson, progress: TrainingProgress, back: () -> Unit, backLabel: String,
-    start: (DrillMode, Int, Int) -> Unit,
+    practice: () -> Unit,
 ) {
-    val table = lesson.id in tableLessons
-    var lower by rememberSaveable(lesson.id) { mutableStateOf("1") }
-    var upper by rememberSaveable(lesson.id) { mutableStateOf("100") }
-    val first = lower.toIntOrNull() ?: 0
-    val last = upper.toIntOrNull() ?: 0
-    val valid = first in 1..100 && last in first..100
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ReturnButton(backLabel, back)
@@ -170,28 +156,13 @@ internal fun TechniqueScreen(
                 Text(lesson.example, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        if (table) {
-            Text("Bases to practice", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RangeField("From", lower, { lower = it }, Modifier.weight(1f))
-                RangeField("Through", upper, { upper = it }, Modifier.weight(1f))
-            }
-            val recalled = progress.tableMastery[lesson.id].orEmpty().count { it in first..last }
-            Text(if (valid) "$recalled of ${last - first + 1} recalled reliably in this range"
-                else "Choose an ascending range between 1 and 100.", style = MaterialTheme.typography.bodyMedium,
-                color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+        if (lesson.id in tableLessons) {
+            val recalled = progress.tableMastery[lesson.id].orEmpty().size
+            Text("$recalled of 100 bases recalled reliably", style = MaterialTheme.typography.bodyMedium)
         }
-        Button(onClick = { start(DrillMode.Practice, first, last) }, enabled = valid,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Practice · $practiceLength answers") }
-        OutlinedButton(onClick = { start(DrillMode.Sprint, first, last) }, enabled = valid,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Timed sprint · 60 seconds") }
+        Button(onClick = practice, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            Text("More practice")
+        }
         Spacer(Modifier.height(8.dp))
     }
-}
-
-@Composable
-private fun RangeField(label: String, value: String, update: (String) -> Unit, modifier: Modifier) {
-    OutlinedTextField(value, onValueChange = { if (it.length <= 3 && it.all { char -> char in '0'..'9' }) update(it) },
-        label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = modifier)
 }
