@@ -1,0 +1,282 @@
+package dev.counttr.history
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.counttr.domain.Curriculum
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val tableNames = mapOf(
+    "squares" to "Squares", "square-roots" to "Square roots",
+    "cubes" to "Cubes", "cube-roots" to "Cube roots",
+)
+
+private val lessonNames by lazy { Curriculum.lessons.associate { it.id to it.title } }
+
+@Composable
+fun ProgressScreen(history: HistoryRepository, modifier: Modifier = Modifier) {
+    val progress by history.progress.collectAsState(initial = TrainingProgress())
+    val sets by history.sets.collectAsState(initial = emptyList())
+    val chartSets = remember(sets) { sets.groupBy { it.category() } }
+    val ratingValues = remember(sets) { sets.map { Point(it.rating.toDouble(), it) } }
+    var selected by rememberSaveable { mutableStateOf("") }
+    val groups = remember(chartSets) { chartSets.keys.sortedBy { it.title } }
+    val active = groups.firstOrNull { it.key == selected } ?: groups.firstOrNull()
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Text("Progress", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Personal rating", style = MaterialTheme.typography.labelLarge)
+                Text(progress.rating.toString(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.displayMedium)
+                Text("Peak ${progress.peakRating}  ·  ${progress.answers} answers", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (ratingValues.isEmpty()) {
+            Text("Your first answer starts your rating history. Finish a full set to post a personal best.")
+        } else {
+            Plot("Rating history", ratingValues, Metric.RATING)
+            HorizontalDivider()
+            Text("Drill history", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            if (active != null) {
+                CategoryMenu(active, groups, onSelect = { selected = it.key })
+                val selectedSets = chartSets.getValue(active)
+                GroupCharts(selectedSets)
+            }
+        }
+        HorizontalDivider()
+        Text("Table recall", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text("An entry counts as mastered after two consecutive correct answers within its target time.",
+            style = MaterialTheme.typography.bodyMedium)
+        tableNames.forEach { (id, title) ->
+            val mastered = progress.tableMastery[id].orEmpty().size
+            val seen = mastered + progress.tableNeedsPractice[id].orEmpty().size
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text("$mastered / 100  ·  $seen seen", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+private data class Category(val mode: String, val lessonId: String, val from: Int?, val to: Int?) {
+    val key = listOf(mode, lessonId, from, to).joinToString("|")
+    val title: String
+        get() {
+            if (mode == "benchmark") return "Mixed benchmark · 3 min"
+            if (mode == "mixed") return "Full-course mix · 10 answers"
+            val lesson = lessonNames[lessonId] ?: lessonId
+            val kind = if (mode == "sprint") "1 min" else "10 answers"
+            val range = if (from != null && to != null) " · $from–$to" else ""
+            return "$lesson · $kind$range"
+        }
+}
+
+private fun SetSummary.category() = Category(mode, lessonId, rangeStart, rangeEnd)
+
+@Composable
+private fun CategoryMenu(selected: Category, categories: List<Category>, onSelect: (Category) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) { Text("${selected.title}  ▾") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            categories.forEach {
+                DropdownMenuItem(text = { Text(it.title) }, onClick = { onSelect(it); expanded = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupCharts(sets: List<SetSummary>) {
+    val stats = remember(sets) { GroupStats(sets) }
+    val speed = stats.meanSeconds?.let { "${decimal(it)} s" } ?: "—"
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        SummaryNumber("${stats.accuracy}%", "Accuracy", Modifier.weight(1f))
+        SummaryNumber(speed, "Avg. correct answer", Modifier.weight(1f))
+    }
+    if (stats.personalBests.isEmpty()) {
+        Text("Finish a full set in this mode to record a personal best.", style = MaterialTheme.typography.bodyMedium)
+    } else {
+        Plot("Personal best", stats.personalBests, Metric.BEST)
+    }
+    if (stats.speed.isNotEmpty()) Plot("Average time per correct answer", stats.speed, Metric.SPEED)
+    Plot("Accuracy by set", stats.precision, Metric.ACCURACY)
+    if (stats.error.isNotEmpty()) Plot("Average estimation error", stats.error, Metric.ERROR)
+}
+
+private class GroupStats(sets: List<SetSummary>) {
+    private val correct = sets.sumOf { it.correct }
+    val accuracy = (correct * 100.0 / sets.sumOf { it.attempts }).roundToInt()
+    val meanSeconds = if (correct > 0) sets.sumOf { (it.avgCorrectMs ?: 0.0) * it.correct } / (1000 * correct.toDouble()) else null
+    val personalBests = sets.filter { it.finished }.map {
+        val minutes = when (it.mode) {
+            "benchmark" -> 3.0
+            "sprint" -> 1.0
+            else -> it.elapsedMs.coerceAtLeast(1L) / 60_000.0
+        }
+        Point(it.correct / minutes, it)
+    }
+    val speed = sets.mapNotNull { set -> set.avgCorrectMs?.let { Point(it / 1000, set) } }
+    val precision = sets.map { Point(it.correct * 100.0 / it.attempts, it) }
+    val error = sets.mapNotNull { set -> set.avgRelativeError?.let { Point(it * 100.0, set) } }
+}
+
+@Composable
+private fun SummaryNumber(value: String, label: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private data class Point(val value: Double, val set: SetSummary)
+private enum class Metric { RATING, BEST, SPEED, ACCURACY, ERROR }
+
+private fun decimal(value: Double): String = String.format(Locale.ENGLISH, "%.1f", value)
+private fun Metric.format(value: Double): String = when (this) {
+    Metric.RATING -> value.roundToInt().toString()
+    Metric.BEST -> "${decimal(value)} correct/min"
+    Metric.SPEED -> "${decimal(value)} s"
+    Metric.ACCURACY -> "${value.roundToInt()}%"
+    Metric.ERROR -> if (value in 0.0..0.1) String.format(Locale.ENGLISH, "%.3f%%", value) else "${decimal(value)}%"
+}
+
+@Composable
+private fun Plot(title: String, points: List<Point>, metric: Metric) {
+    var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
+    val point = points[selected]
+    val dates = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.ENGLISH) }
+    val value = metric.format(point.value)
+    val step = metric == Metric.BEST
+    val best = remember(points, metric) { if (step) points.maxOf { it.value } else null }
+    val primary = MaterialTheme.colorScheme.primary
+    val stroke = MaterialTheme.colorScheme.onSurface
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val bg = MaterialTheme.colorScheme.surface
+    val min = remember(points) { points.minOf { it.value } }
+    val max = remember(points) { points.maxOf { it.value } }
+    val floor = when (metric) {
+        Metric.ACCURACY, Metric.ERROR, Metric.SPEED, Metric.BEST -> 0.0
+        Metric.RATING -> min - if (min == max) 1 else 0
+    }
+    val ceiling = when {
+        metric == Metric.ACCURACY -> 100.0
+        metric == Metric.RATING && min == max -> max + 1.0
+        max <= floor -> floor + 1
+        else -> max
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(if (best != null) "${metric.format(best)} best · Dots show completed sets" else value,
+            style = MaterialTheme.typography.bodyMedium)
+        Text(metric.format(ceiling), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Canvas(
+            Modifier.fillMaxWidth().height(98.dp)
+                .semantics { contentDescription = "$title, ${points.size} sets. Selected value $value. Range ${metric.format(min)} to ${metric.format(max)}." }
+                .pointerInput(points) {
+                    detectTapGestures { position ->
+                        val inset = 5.dp.toPx()
+                        val fraction = (position.x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)
+                        selected = (fraction.coerceIn(0f, 1f) * points.lastIndex).roundToInt()
+                    }
+                },
+        ) {
+            val inset = 5.dp.toPx()
+            val width = size.width - inset * 2
+            val height = size.height - inset * 2
+            fun x(index: Int) = if (points.size == 1) size.width / 2 else inset + width * index / points.lastIndex
+            fun y(number: Double) = inset + height * (1.0 - (number - floor) / (ceiling - floor)).toFloat()
+            repeat(3) { mark ->
+                val gridY = inset + height * mark / 2
+                drawLine(grid, Offset(inset, gridY), Offset(size.width - inset, gridY), 1.dp.toPx())
+            }
+            val path = Path()
+            var running = points.first().value
+            points.forEachIndexed { index, item ->
+                val posX = x(index)
+                if (index == 0) path.moveTo(posX, y(item.value))
+                else if (step) {
+                    path.lineTo(posX, y(running))
+                    running = maxOf(running, item.value)
+                    path.lineTo(posX, y(running))
+                } else path.lineTo(posX, y(item.value))
+                if (step || points.size < 24) drawCircle(stroke, 2.dp.toPx(), Offset(posX, y(item.value)))
+            }
+            drawPath(path, primary, style = Stroke(2.dp.toPx()))
+            val marker = Offset(x(selected), y(point.value))
+            drawLine(stroke, Offset(marker.x, inset), Offset(marker.x, size.height - inset),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+            drawCircle(bg, 4.dp.toPx(), marker)
+            drawCircle(stroke, 4.dp.toPx(), marker, style = Stroke(2.dp.toPx()))
+        }
+        Text(metric.format(floor), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val dateLabel = dates.format(Date(point.set.endedAt))
+        val score = if (metric == Metric.RATING) {
+            val sign = if (point.set.ratingChange > 0) "+" else ""
+            "${point.set.category().title} · $value ($sign${point.set.ratingChange})"
+        } else value
+        Text("$dateLabel · $score · ${point.set.correct}/${point.set.attempts} correct",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (points.size > 1) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { selected-- }, enabled = selected > 0) { Text("Earlier") }
+                Text("Set ${selected + 1} of ${points.size}", style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.width(4.dp))
+                TextButton(onClick = { selected++ }, enabled = selected < points.lastIndex) { Text("Later") }
+            }
+        }
+    }
+}
