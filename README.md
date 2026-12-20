@@ -30,6 +30,8 @@ Use a JDK 21 and the Android SDK with platform 35 and build-tools 35.0.0. Set `J
 
 The second command uses an emulator or connected Android device. Install the debug APK with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. The app supports Android 8.0 and later.
 
+For distribution, use `./gradlew :app:assembleRelease` on the signing machine. The signed APK is written to `app/build/outputs/apk/release/app-release.apk`. [Release signing and verification](INSTALLATION.md#signing-a-release)
+
 ## Source
 
 - `domain/` contains the course, generators, exact numeric comparison, approximation grading, and rating algorithm.

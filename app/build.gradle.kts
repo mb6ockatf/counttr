@@ -16,6 +16,20 @@ android {
         versionName = "1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    val signingDirectory = file(providers.gradleProperty("counttrSigningDir")
+        .getOrElse("${System.getProperty("user.home")}/.local/share/counttr/release-signing"))
+    if (signingDirectory.exists() || providers.gradleProperty("counttrSigningDir").isPresent) {
+        val releaseSigner = signingConfigs.create("counttrRelease") {
+            storeFile = signingDirectory.resolve("counttr.p12")
+            storeType = "PKCS12"
+            storePassword = signingDirectory.resolve("store.pass").readText().trimEnd()
+            keyAlias = "counttr-release"
+            keyPassword = storePassword
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+        buildTypes.getByName("release").signingConfig = releaseSigner
+    }
     buildFeatures { compose = true }
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
     compileOptions {

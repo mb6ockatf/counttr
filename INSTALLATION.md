@@ -57,6 +57,22 @@ The Gradle distribution SHA-256 is `f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4
 
 The bootstrapping downloads came from the [Android command-line tools archive](https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip), [Android package index](https://dl.google.com/android/repository/repository2-3.xml), [Gradle distribution](https://services.gradle.org/distributions/gradle-8.11.1-bin.zip), and [Gradle checksum](https://services.gradle.org/distributions/gradle-8.11.1-bin.zip.sha256).
 
+## Signing a release
+
+The counttr release identity uses ECDSA P-521 with SHA-512. OpenJDK's `keytool` generated the private key under alias `counttr-release` in a PKCS#12 keystore. OpenSSL generated the random keystore password. These tools were already installed.
+
+The local signing directory is `~/.local/share/counttr/release-signing/`. It holds `counttr.p12` and `store.pass` and is accessible only to the account owner. Keep an encrypted backup of both files. Android uses the release certificate to recognize subsequent updates.
+
+The release certificate's SHA-256 fingerprint is `ba299be2e28e911f574623e4e961e4b4eab879511bae9ae715002688532b0a25`.
+
+```sh
+./gradlew :app:assembleRelease
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs \
+    --min-sdk-version 33 --max-sdk-version 33 app/build/outputs/apk/release/app-release.apk
+```
+
+On another signing machine, restore the directory and pass its location with `-PcounttrSigningDir=/path/to/release-signing`. A checkout without signing credentials produces an unsigned release artifact. The debug and release variants use different certificates, so Android requires a fresh installation when switching from debug to release. Uninstalling the debug app erases its local training history.
+
 ## Testing on this host
 
 The test AVD uses KVM, two virtual cores and 1,536 MB of RAM. To start it again, use the following command in a separate terminal.
