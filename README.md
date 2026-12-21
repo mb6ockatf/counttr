@@ -21,6 +21,8 @@ Timed drills score an unanswered final prompt as a miss if it was available for 
 
 ## Build and test
 
+To run counttr from source, clone this repository and open its top-level folder in Android Studio. Set the Gradle JDK to JDK 21, let Gradle sync, select the `app` configuration and an Android 8.0 or newer device or emulator, then click **Run**. Android Studio builds and installs a debug version with its own local signing key.
+
 Use a JDK 21 and the Android SDK with platform 35 and build-tools 35.0.0. Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the SDK. Gradle is pinned in the wrapper. See [installation log](INSTALLATION.md) for this host's paths and commands.
 
 ```sh

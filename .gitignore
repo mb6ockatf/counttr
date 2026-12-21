@@ -5,3 +5,10 @@ local.properties
 *.iml
 .idea/
 captures/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+store.pass
+keystore.properties
