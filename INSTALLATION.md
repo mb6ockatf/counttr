@@ -32,6 +32,13 @@ sdkbin="$ANDROID_HOME/cmdline-tools/19.0/bin"
 "$sdkbin/avdmanager" create avd -n counttr-api35 -k 'system-images;android-35;default;x86_64' -d pixel_4
 ```
 
+The upgrade to Android SDK Platform 37.2 and Build-Tools 37.0.0 used the
+existing SDK manager. These packages coexist with the API 35 test device.
+
+```sh
+"$sdkbin/sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-37.2' 'build-tools;37.0.0'
+```
+
 ## Building again
 
 ```sh
@@ -41,19 +48,13 @@ export GRADLE_OPTS="-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7890 -Dhttp.pr
 ./gradlew :domain:test :app:testDebugUnitTest :app:assembleDebug
 ```
 
-The wrapper and build scripts pin the following project dependencies. Gradle resolves them from Google Maven, Maven Central and the Gradle Plugin Portal.
+The Gradle wrapper downloads Gradle 9.9.4 and verifies its checksum. See
+[the version catalog](gradle/libs.versions.toml) for plugin and dependency versions.
+The Android plugin provides Kotlin support for the app. The JVM and Compose
+plugins share one Kotlin version, and Room uses one version for its runtime
+and compiler.
 
-| Build or runtime component | Version |
-| --- | --- |
-| Android Gradle Plugin | 8.9.2 |
-| Kotlin and Compose compiler plugin | 2.1.20 |
-| KSP | 2.1.20-1.0.32 |
-| AndroidX Compose BOM | 2025.04.01 |
-| AndroidX Activity Compose | 1.10.1 |
-| Room | 2.7.2 |
-| JUnit, AndroidX Test JUnit, AndroidX Test Runner | 4.13.2, 1.2.1, 1.6.2 |
-
-The Gradle distribution SHA-256 is `f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6`. Google's repository digest for the command-line tools archive is SHA-1 `5fdcc763663eefb86a5b8879697aa6088b041e70`.
+The original Gradle 8.11.1 distribution SHA-256 is `f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6`. Google's repository digest for the command-line tools archive is SHA-1 `5fdcc763663eefb86a5b8879697aa6088b041e70`.
 
 The bootstrapping downloads came from the [Android command-line tools archive](https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip), [Android package index](https://dl.google.com/android/repository/repository2-3.xml), [Gradle distribution](https://services.gradle.org/distributions/gradle-8.11.1-bin.zip), and [Gradle checksum](https://services.gradle.org/distributions/gradle-8.11.1-bin.zip.sha256).
 
@@ -67,7 +68,7 @@ The release certificate's SHA-256 fingerprint is `ba299be2e28e911f574623e4e961e4
 
 ```sh
 ./gradlew :app:assembleRelease
-"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs \
+"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs \
     --min-sdk-version 33 --max-sdk-version 33 app/build/outputs/apk/release/app-release.apk
 ```
 

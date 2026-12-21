@@ -59,7 +59,6 @@ internal data class LessonTotals(val lessonId: String, val attempts: Int, val co
 internal data class RatingTotals(val rating: Int?, val peak: Int?)
 
 internal data class SetSummary(
-    val sessionId: String,
     val mode: String,
     val lessonId: String,
     val rangeStart: Int?,
@@ -110,6 +109,9 @@ internal interface HistoryDao {
     @Upsert
     suspend fun saveRecall(row: RecallRow)
 
+    @Query("SELECT * FROM recall WHERE lessonId = :lessonId")
+    fun lessonRecall(lessonId: String): Flow<List<RecallRow>>
+
     @Query("SELECT * FROM recall")
     fun recallHistory(): Flow<List<RecallRow>>
 
@@ -127,7 +129,9 @@ internal interface HistoryDao {
     fun ratingTotals(): Flow<RatingTotals>
 
     @Query("""
-        SELECT sets.*, summary.attempts, summary.correct, summary.elapsedMs,
+        SELECT sets.mode, sets.lessonId, sets.rangeStart, sets.rangeEnd, sets.finished,
+               sets.durationSeconds, sets.bonusSeconds, sets.allTopics,
+               summary.attempts, summary.correct, summary.elapsedMs,
                summary.avgCorrectMs, summary.avgRelativeError, latestAttempt.ratingAfter AS rating, summary.ratingChange,
                latestAttempt.createdAt AS endedAt
         FROM sets JOIN (

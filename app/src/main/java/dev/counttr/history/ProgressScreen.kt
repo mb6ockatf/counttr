@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.counttr.domain.Curriculum
+import dev.counttr.domain.Rating
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,10 +58,12 @@ private val lessonNames by lazy { Curriculum.lessons.associate { it.id to it.tit
 
 @Composable
 fun ProgressScreen(history: HistoryRepository, modifier: Modifier = Modifier) {
-    val progress by history.progress.collectAsState(initial = TrainingProgress())
+    val ratings by history.ratings.collectAsState(initial = RatingTotals(null, null))
+    val recall by history.recallHistory.collectAsState(initial = emptyList())
     val sets by history.sets.collectAsState(initial = emptyList())
+    val answers = remember(sets) { sets.sumOf { it.attempts } }
+    val peak = maxOf(Rating.INITIAL, ratings.peak ?: Rating.INITIAL)
     val chartSets = remember(sets) { sets.groupBy { it.category() } }
-    val ratingValues = remember(sets) { sets.map { Point(it.rating.toDouble(), it) } }
     var selected by rememberSaveable { mutableStateOf("") }
     val groups = remember(chartSets) { chartSets.keys.sortedBy { it.title } }
     val active = groups.firstOrNull { it.key == selected } ?: groups.firstOrNull()
@@ -77,14 +80,14 @@ fun ProgressScreen(history: HistoryRepository, modifier: Modifier = Modifier) {
         ) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Personal rating", style = MaterialTheme.typography.labelLarge)
-                Text(progress.rating.toString(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.displayMedium)
-                Text("Peak ${progress.peakRating}  ·  ${progress.answers} answers", style = MaterialTheme.typography.bodyMedium)
+                Text((ratings.rating ?: Rating.INITIAL).toString(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.displayMedium)
+                Text("Peak $peak  ·  $answers answers", style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (ratingValues.isEmpty()) {
+        if (sets.isEmpty()) {
             Text("Your first answer starts your rating history. Finish a full set to post a personal best.")
         } else {
-            Plot("Rating history", ratingValues, Metric.RATING)
+            Plot("Rating history", sets, Metric.RATING)
             HorizontalDivider()
             Text("Drill history", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             if (active != null) {
@@ -98,8 +101,8 @@ fun ProgressScreen(history: HistoryRepository, modifier: Modifier = Modifier) {
         Text("An entry counts as mastered after two consecutive correct answers within its target time.",
             style = MaterialTheme.typography.bodyMedium)
         tableNames.forEach { (id, title) ->
-            val mastered = progress.tableMastery[id].orEmpty().size
-            val seen = mastered + progress.tableNeedsPractice[id].orEmpty().size
+            val mastered = recall.count { it.lessonId == id && it.fastStreak >= 2 }
+            val seen = recall.count { it.lessonId == id }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text("$mastered / 100  ·  $seen seen", style = MaterialTheme.typography.bodySmall)
@@ -118,7 +121,7 @@ internal data class Category(
     val bonusSeconds: Int,
     val allTopics: Boolean,
 ) {
-    val key = listOf(mode, lessonId, from, to, durationSeconds, bonusSeconds, allTopics).joinToString("|")
+    val key: String get() = "$mode|$lessonId|$from|$to|$durationSeconds|$bonusSeconds|$allTopics"
     val title: String
         get() {
             val lesson = when {
@@ -166,7 +169,7 @@ private fun GroupCharts(sets: List<SetSummary>) {
         Plot("Personal best", stats.personalBests, Metric.BEST)
     }
     if (stats.speed.isNotEmpty()) Plot("Average time per correct answer", stats.speed, Metric.SPEED)
-    Plot("Accuracy by set", stats.precision, Metric.ACCURACY)
+    Plot("Accuracy by set", sets, Metric.ACCURACY)
     if (stats.error.isNotEmpty()) Plot("Average estimation error", stats.error, Metric.ERROR)
 }
 
@@ -174,11 +177,13 @@ private class GroupStats(sets: List<SetSummary>) {
     private val correct = sets.sumOf { it.correct }
     val accuracy = (correct * 100.0 / sets.sumOf { it.attempts }).roundToInt()
     val meanSeconds = if (correct > 0) sets.sumOf { (it.avgCorrectMs ?: 0.0) * it.correct } / (1000 * correct.toDouble()) else null
-    val personalBests = sets.filter { it.finished }.map { Point(it.correctPerMinute(), it) }
-    val speed = sets.mapNotNull { set -> set.avgCorrectMs?.let { Point(it / 1000, set) } }
-    val precision = sets.map { Point(it.correct * 100.0 / it.attempts, it) }
-    val error = sets.mapNotNull { set -> set.avgRelativeError?.let { Point(it * 100.0, set) } }
+    val personalBests = sets.matching { it.finished }
+    val speed = sets.matching { it.avgCorrectMs != null }
+    val error = sets.matching { it.avgRelativeError != null }
 }
+
+private inline fun List<SetSummary>.matching(include: (SetSummary) -> Boolean): List<SetSummary> =
+    if (all(include)) this else filter(include)
 
 internal fun SetSummary.correctPerMinute(): Double {
     val minutes = if (durationSeconds > 0) {
@@ -195,8 +200,17 @@ private fun SummaryNumber(value: String, label: String, modifier: Modifier) {
     }
 }
 
-private data class Point(val value: Double, val set: SetSummary)
-private enum class Metric { RATING, BEST, SPEED, ACCURACY, ERROR }
+private enum class Metric {
+    RATING, BEST, SPEED, ACCURACY, ERROR;
+
+    fun value(set: SetSummary): Double = when (this) {
+        RATING -> set.rating.toDouble()
+        BEST -> set.correctPerMinute()
+        SPEED -> requireNotNull(set.avgCorrectMs) / 1000
+        ACCURACY -> set.correct * 100.0 / set.attempts
+        ERROR -> requireNotNull(set.avgRelativeError) * 100.0
+    }
+}
 
 private fun decimal(value: Double): String = String.format(Locale.ENGLISH, "%.1f", value)
 private fun Metric.format(value: Double): String = when (this) {
@@ -208,19 +222,18 @@ private fun Metric.format(value: Double): String = when (this) {
 }
 
 @Composable
-private fun Plot(title: String, points: List<Point>, metric: Metric) {
+private fun Plot(title: String, points: List<SetSummary>, metric: Metric) {
     var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
     val point = points[selected]
     val dates = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.ENGLISH) }
-    val value = metric.format(point.value)
+    val value = metric.format(metric.value(point))
     val step = metric == Metric.BEST
-    val best = remember(points, metric) { if (step) points.maxOf { it.value } else null }
     val primary = MaterialTheme.colorScheme.primary
     val stroke = MaterialTheme.colorScheme.onSurface
     val grid = MaterialTheme.colorScheme.outlineVariant
     val bg = MaterialTheme.colorScheme.surface
-    val min = remember(points) { points.minOf { it.value } }
-    val max = remember(points) { points.maxOf { it.value } }
+    val min = remember(points, metric) { points.minOf { metric.value(it) } }
+    val max = remember(points, metric) { points.maxOf { metric.value(it) } }
     val floor = when (metric) {
         Metric.ACCURACY, Metric.ERROR, Metric.SPEED, Metric.BEST -> 0.0
         Metric.RATING -> min - if (min == max) 1 else 0
@@ -233,7 +246,7 @@ private fun Plot(title: String, points: List<Point>, metric: Metric) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(if (best != null) "${metric.format(best)} best · Dots show completed sets" else value,
+        Text(if (step) "${metric.format(max)} best · Dots show completed sets" else value,
             style = MaterialTheme.typography.bodyMedium)
         Text(metric.format(ceiling), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -258,19 +271,39 @@ private fun Plot(title: String, points: List<Point>, metric: Metric) {
                 drawLine(grid, Offset(inset, gridY), Offset(size.width - inset, gridY), 1.dp.toPx())
             }
             val path = Path()
-            var running = points.first().value
-            points.forEachIndexed { index, item ->
+            var running = metric.value(points.first())
+            path.moveTo(x(0), y(running))
+            var index = 0
+            while (index < points.size) {
                 val posX = x(index)
-                if (index == 0) path.moveTo(posX, y(item.value))
-                else if (step) {
-                    path.lineTo(posX, y(running))
-                    running = maxOf(running, item.value)
-                    path.lineTo(posX, y(running))
-                } else path.lineTo(posX, y(item.value))
-                if (step || points.size < 24) drawCircle(stroke, 2.dp.toPx(), Offset(posX, y(item.value)))
+                var low = metric.value(points[index])
+                var high = low
+                index++
+                // Keep both extremes when several rounds share a screen pixel.
+                while (index < points.size && x(index).toInt() == posX.toInt()) {
+                    val sample = metric.value(points[index])
+                    low = minOf(low, sample)
+                    high = maxOf(high, sample)
+                    index++
+                }
+                if (step) {
+                    if (high > running) {
+                        path.lineTo(posX, y(running))
+                        running = high
+                        path.lineTo(posX, y(running))
+                    }
+                } else {
+                    path.lineTo(posX, y(low))
+                    if (high != low) path.lineTo(posX, y(high))
+                }
+                if (step || points.size < 24) {
+                    drawCircle(stroke, 2.dp.toPx(), Offset(posX, y(low)))
+                    if (high != low) drawCircle(stroke, 2.dp.toPx(), Offset(posX, y(high)))
+                }
             }
+            if (step) path.lineTo(x(points.lastIndex), y(running))
             drawPath(path, primary, style = Stroke(2.dp.toPx()))
-            val marker = Offset(x(selected), y(point.value))
+            val marker = Offset(x(selected), y(metric.value(point)))
             drawLine(stroke, Offset(marker.x, inset), Offset(marker.x, size.height - inset),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
             drawCircle(bg, 4.dp.toPx(), marker)
@@ -278,12 +311,12 @@ private fun Plot(title: String, points: List<Point>, metric: Metric) {
         }
         Text(metric.format(floor), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val dateLabel = dates.format(Date(point.set.endedAt))
+        val dateLabel = dates.format(Date(point.endedAt))
         val score = if (metric == Metric.RATING) {
-            val sign = if (point.set.ratingChange > 0) "+" else ""
-            "${point.set.category().title} · $value ($sign${point.set.ratingChange})"
+            val sign = if (point.ratingChange > 0) "+" else ""
+            "${point.category().title} · $value ($sign${point.ratingChange})"
         } else value
-        Text("$dateLabel · $score · ${point.set.correct}/${point.set.attempts} correct",
+        Text("$dateLabel · $score · ${point.correct}/${point.attempts} correct",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (points.size > 1) {
             Row(verticalAlignment = Alignment.CenterVertically) {

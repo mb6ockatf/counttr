@@ -59,7 +59,6 @@ fun DrillsScreen(
     history: HistoryRepository, requestedTopic: String? = null, onTopicConsumed: () -> Unit = {},
     onImmersiveChange: (Boolean) -> Unit = {},
 ) {
-    val progress by history.progress.collectAsState(initial = TrainingProgress())
     val browsing = rememberSaveableStateHolder()
     var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
     var drill by rememberSaveable { mutableStateOf<Drill?>(null) }
@@ -93,10 +92,22 @@ fun DrillsScreen(
         }
     }
     BackHandler(enabled = current != null && !confirmLeave) { back() }
+    val tableId = lessonId?.takeIf { it in tableLessons }
+    val recall = if (tableId != null && (current == null || current.finished)) {
+        key(tableId) {
+            remember(history, tableId) { history.lessonRecall(tableId) }.collectAsState(initial = null).value
+        }
+    } else emptyList()
+    if (recall == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+
     fun start(mode: DrillMode, first: Int, last: Int, duration: Int, bonus: Int) {
         val topic = lessonId ?: Curriculum.lessons.first().id
-        drill = Drill(mode, topic, first, last, progress.tableMastery[topic].orEmpty().toList(),
-            progress.tableNeedsPractice[topic].orEmpty().toList(), durationSeconds = duration, bonusSeconds = bonus)
+        val (mastered, learning) = recall.partition { it.fastStreak >= 2 }
+        drill = Drill(mode, topic, first, last, mastered.map { it.base }, learning.map { it.base },
+            durationSeconds = duration, bonusSeconds = bonus)
         error = false
     }
     fun submit() {
@@ -143,7 +154,7 @@ fun DrillsScreen(
         Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             if (current == null) {
                 browsing.SaveableStateProvider("setup") {
-                    DrillSetup(lessonId, progress, select = { lessonId = it }, start = ::start)
+                    DrillSetup(lessonId, recall, select = { lessonId = it }, start = ::start)
                 }
             } else {
                 when {
