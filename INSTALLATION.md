@@ -73,6 +73,8 @@ The release certificate's SHA-256 fingerprint is `ba299be2e28e911f574623e4e961e4
 
 On another signing machine, restore the directory and pass its location with `-PcounttrSigningDir=/path/to/release-signing`. A checkout without signing credentials produces an unsigned release artifact. The debug and release variants use different certificates, so Android requires a fresh installation when switching from debug to release. Uninstalling the debug app erases its local training history.
 
+Release builds use R8 to optimize code and remove unused code and resources. Archive `app/build/outputs/mapping/release/mapping.txt` alongside each distributed APK so that its crash traces can be decoded. Gradle's local build cache reuses eligible task outputs, including R8 output, when their inputs match.
+
 ## Testing on this host
 
 The test AVD uses KVM, two virtual cores and 1,536 MB of RAM. To start it again, use the following command in a separate terminal.

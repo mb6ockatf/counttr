@@ -16,6 +16,11 @@ android {
         versionName = "1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
     val signingDirectory = file(providers.gradleProperty("counttrSigningDir")
         .getOrElse("${System.getProperty("user.home")}/.local/share/counttr/release-signing"))
     if (signingDirectory.exists() || providers.gradleProperty("counttrSigningDir").isPresent) {
