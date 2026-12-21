@@ -18,11 +18,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.counttr.domain.Curriculum
-import dev.counttr.history.TrainingProgress
+import dev.counttr.history.RecallRow
 
 @Composable
 internal fun DrillSetup(
-    topic: String?, progress: TrainingProgress, select: (String?) -> Unit,
+    topic: String?, recall: List<RecallRow>, select: (String?) -> Unit,
     start: (mode: DrillMode, first: Int, last: Int, seconds: Int, bonus: Int) -> Unit,
 ) {
     var choosingTopic by rememberSaveable { mutableStateOf(false) }
@@ -50,7 +50,7 @@ internal fun DrillSetup(
                 RangeField("From", lower, { lower = it }, Modifier.weight(1f))
                 RangeField("Through", upper, { upper = it }, Modifier.weight(1f))
             }
-            val mastered = progress.tableMastery[topic].orEmpty().count { it in first..last }
+            val mastered = recall.count { it.fastStreak >= 2 && it.base in first..last }
             Text(if (valid) "$mastered of ${last - first + 1} recalled reliably in this range"
                 else "Choose an ascending range between 1 and 100.",
                 color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,

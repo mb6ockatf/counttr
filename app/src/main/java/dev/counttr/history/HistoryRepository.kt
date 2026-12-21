@@ -46,9 +46,11 @@ data class RecordedAttempt(val ratingBefore: Int, val ratingAfter: Int, val corr
 
 class HistoryRepository internal constructor(private val database: HistoryDatabase) {
     private val dao = database.historyDao()
+    internal val ratings = dao.ratingTotals()
+    internal val recallHistory = dao.recallHistory()
 
     val progress: Flow<TrainingProgress> = combine(
-        dao.ratingTotals(), dao.lessonTotals(), dao.recallHistory(),
+        ratings, dao.lessonTotals(), recallHistory,
     ) { rating, totals, recall ->
         val (mastered, learning) = recall.partition { it.fastStreak >= 2 }
         TrainingProgress(
@@ -65,6 +67,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             tableNeedsPractice = learning.basesByLesson(),
         )
     }.distinctUntilChanged()
+
+    internal fun lessonRecall(lessonId: String) = dao.lessonRecall(lessonId)
 
     internal val sets = dao.summaries().distinctUntilChanged()
 

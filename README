@@ -13,7 +13,7 @@ speed and accuracy in Progress.
 Building and installing
 -----------------------
 
-Use JDK 21, Android SDK Platform 35 and Build-Tools 35.0.0. Open the
+Use JDK 21, Android SDK Platform 37.2 and Build-Tools 37.0.0. Open the
 project in Android Studio and click Run with an Android 8.0 or newer
 device selected. To test and install from the command line, run
 
