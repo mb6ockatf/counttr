@@ -1,0 +1,27 @@
+counttr -- a mental arithmetic trainer for Android
+==================================================
+
+An offline course in mental arithmetic for trading interviews. Its 28
+lessons range from everyday shortcuts to three-digit products and root
+estimation. Practise squares and cubes up to 100 in both directions.
+
+Study worked examples at your own pace, then drill one topic or the
+whole course. Choose ten untimed questions, a timed round or the
+three-minute interview benchmark. Track your rating, personal bests,
+speed and accuracy in Progress.
+
+Building and installing
+-----------------------
+
+Use JDK 21, Android SDK Platform 35 and Build-Tools 35.0.0. Open the
+project in Android Studio and click Run with an Android 8.0 or newer
+device selected. To test and install from the command line, run
+
+    ./gradlew :domain:test :app:testDebugUnitTest :app:installDebug
+
+See INSTALLATION.md for release signing and verification.
+
+Copying
+-------
+
+GNU Affero General Public License, version 3 or later. See COPYING.
