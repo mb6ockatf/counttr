@@ -47,6 +47,10 @@ kotlin {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
+    constraints {
+        libs.bundles.android.tooling.get().forEach { add("androidLintTool", it) }
+        add("ksp", libs.guava)
+    }
     implementation(project(":domain"))
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
